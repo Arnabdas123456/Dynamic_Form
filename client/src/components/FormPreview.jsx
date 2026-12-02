@@ -1,6 +1,8 @@
 import { useState } from 'react';
-import { Code2, FlaskConical, Trash2 } from 'lucide-react';
+import { Code2, FlaskConical, Plus, Trash2 } from 'lucide-react';
 import DynamicForm from './DynamicForm';
+import FieldEditorModal from './FieldEditorModal';
+import DeleteConfirmModal from './DeleteConfirmModal';
 
 export default function FormPreview({
   schema,
@@ -8,11 +10,50 @@ export default function FormPreview({
   onSubmit,
   onReset,
   onClearForm,
+  onAddField,
+  onUpdateField,
+  onDeleteField,
   isSubmitting,
   serverFieldErrors,
 }) {
   const [showSchema, setShowSchema] = useState(false);
+  const [editorState, setEditorState] = useState({
+    isOpen: false,
+    mode: 'add',
+    field: null,
+  });
+  const [fieldToDelete, setFieldToDelete] = useState(null);
+
   const isDemoFallback = generationMeta?.source === 'demo-fallback';
+  const existingFieldNames = schema.fields.map((f) => f.name);
+
+  const handleOpenAdd = () => {
+    setEditorState({ isOpen: true, mode: 'add', field: null });
+  };
+
+  const handleOpenEdit = (field) => {
+    setEditorState({ isOpen: true, mode: 'edit', field });
+  };
+
+  const handleCloseEditor = () => {
+    setEditorState({ isOpen: false, mode: 'add', field: null });
+  };
+
+  const handleSaveField = (fieldData) => {
+    if (editorState.mode === 'edit' && editorState.field) {
+      onUpdateField(editorState.field.name, fieldData);
+    } else {
+      onAddField(fieldData);
+    }
+    handleCloseEditor();
+  };
+
+  const handleConfirmDelete = () => {
+    if (fieldToDelete) {
+      onDeleteField(fieldToDelete.name);
+      setFieldToDelete(null);
+    }
+  };
 
   return (
     <section
@@ -41,6 +82,15 @@ export default function FormPreview({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={handleOpenAdd}
+            className="inline-flex items-center gap-1.5 rounded-lg bg-violet-600 px-3 py-1.5 text-xs font-semibold text-white shadow-xs transition-colors hover:bg-violet-700 focus-visible:outline-2 focus-visible:outline-violet-600"
+          >
+            <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+            Add Custom Field
+          </button>
+
           <button
             type="button"
             onClick={() => setShowSchema((prev) => !prev)}
@@ -83,8 +133,26 @@ export default function FormPreview({
         schema={schema}
         onSubmit={onSubmit}
         onReset={onReset}
+        onEditField={handleOpenEdit}
+        onDeleteField={(field) => setFieldToDelete(field)}
         isSubmitting={isSubmitting}
         serverFieldErrors={serverFieldErrors}
+      />
+
+      <FieldEditorModal
+        isOpen={editorState.isOpen}
+        mode={editorState.mode}
+        initialField={editorState.field}
+        existingFieldNames={existingFieldNames}
+        onClose={handleCloseEditor}
+        onSave={handleSaveField}
+      />
+
+      <DeleteConfirmModal
+        isOpen={Boolean(fieldToDelete)}
+        field={fieldToDelete}
+        onCancel={() => setFieldToDelete(null)}
+        onConfirm={handleConfirmDelete}
       />
     </section>
   );

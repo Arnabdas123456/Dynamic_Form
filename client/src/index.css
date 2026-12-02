@@ -58,4 +58,15 @@
     font: inherit;
     font-size: max(1rem, 1em);
   }
+
+  dialog:modal {
+    overscroll-behavior: contain;
+  }
+
+  dialog::backdrop {
+    background-color: rgb(15 23 42 / 0.55);
+    backdrop-filter: blur(2px);
+    overflow: hidden;
+    overscroll-behavior: contain;
+  }
 }

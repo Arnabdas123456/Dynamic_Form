@@ -25,6 +25,7 @@ export default function App() {
   const [generateError, setGenerateError] = useState('');
   const [canUseDemoFallback, setCanUseDemoFallback] = useState(false);
   const [serverFieldErrors, setServerFieldErrors] = useState(null);
+  const [formInstanceId, setFormInstanceId] = useState(0);
 
   useEffect(() => {
     const saved = loadGeneratedForm();
@@ -58,6 +59,7 @@ export default function App() {
       };
       setGeneratedSchema(data.schema);
       setGenerationMeta(meta);
+      setFormInstanceId((id) => id + 1);
       saveGeneratedForm({
         prompt: trimmed,
         schema: data.schema,
@@ -107,6 +109,44 @@ export default function App() {
     setServerFieldErrors(null);
     setGenerateError('');
     setCanUseDemoFallback(false);
+    setFormInstanceId((id) => id + 1);
+  };
+
+  const syncCustomizedSchema = (nextFields) => {
+    if (!generatedSchema) return;
+    const updatedSchema = {
+      ...generatedSchema,
+      fields: nextFields,
+    };
+    setGeneratedSchema(updatedSchema);
+    setSubmissionResult(null);
+    setServerFieldErrors(null);
+    saveGeneratedForm({
+      prompt,
+      schema: updatedSchema,
+      meta: generationMeta,
+    });
+  };
+
+  const handleAddField = (newField) => {
+    if (!generatedSchema) return;
+    syncCustomizedSchema([...generatedSchema.fields, newField]);
+  };
+
+  const handleUpdateField = (originalName, updatedField) => {
+    if (!generatedSchema) return;
+    syncCustomizedSchema(
+      generatedSchema.fields.map((field) =>
+        field.name === originalName ? updatedField : field
+      )
+    );
+  };
+
+  const handleDeleteField = (fieldName) => {
+    if (!generatedSchema) return;
+    syncCustomizedSchema(
+      generatedSchema.fields.filter((field) => field.name !== fieldName)
+    );
   };
 
   return (
@@ -131,11 +171,15 @@ export default function App() {
 
         {!isGenerating && generatedSchema && (
           <FormPreview
+            key={formInstanceId}
             schema={generatedSchema}
             generationMeta={generationMeta}
             onSubmit={handleFormSubmit}
             onReset={handleFormReset}
             onClearForm={handleClearGeneratedForm}
+            onAddField={handleAddField}
+            onUpdateField={handleUpdateField}
+            onDeleteField={handleDeleteField}
             isSubmitting={isSubmitting}
             serverFieldErrors={serverFieldErrors}
           />

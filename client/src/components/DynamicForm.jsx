@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState } from 'react';
-import { Eye, EyeOff, RotateCcw, Send, AlertCircle, Loader2 } from 'lucide-react';
+import { Eye, EyeOff, RotateCcw, Send, AlertCircle, Loader2, Pencil, Trash2 } from 'lucide-react';
 
 function buildInitialValues(fields) {
   const initial = {};
@@ -71,6 +71,8 @@ export default function DynamicForm({
   schema,
   onSubmit,
   onReset,
+  onEditField,
+  onDeleteField,
   isSubmitting = false,
   serverFieldErrors = null,
 }) {
@@ -84,11 +86,48 @@ export default function DynamicForm({
   const [visiblePasswords, setVisiblePasswords] = useState({});
 
   useEffect(() => {
-    setValues(buildInitialValues(schema.fields));
-    setErrors({});
-    setTouched({});
+    setValues((prev) => {
+      const next = {};
+      for (const field of schema.fields) {
+        const existing = prev[field.name];
+        const isMultiCheckbox = field.type === 'checkbox' && field.options?.length > 0;
+        const isSingleCheckbox = field.type === 'checkbox' && (!field.options || field.options.length === 0);
+
+        if (existing === undefined) {
+          next[field.name] = isMultiCheckbox ? [] : isSingleCheckbox ? false : '';
+        } else if (isMultiCheckbox) {
+          const allowed = new Set(field.options.map((o) => o.value));
+          next[field.name] = Array.isArray(existing)
+            ? existing.filter((v) => allowed.has(v))
+            : [];
+        } else if (isSingleCheckbox) {
+          next[field.name] = typeof existing === 'boolean' ? existing : false;
+        } else if (field.type === 'select' || field.type === 'radio') {
+          const allowed = new Set((field.options || []).map((o) => o.value));
+          next[field.name] = allowed.has(String(existing)) ? existing : '';
+        } else {
+          next[field.name] = typeof existing === 'boolean' || Array.isArray(existing) ? '' : existing;
+        }
+      }
+      return next;
+    });
+
+    const activeNames = new Set(schema.fields.map((f) => f.name));
+    setErrors((prev) => {
+      const next = {};
+      for (const [k, v] of Object.entries(prev)) {
+        if (activeNames.has(k)) next[k] = v;
+      }
+      return next;
+    });
+    setTouched((prev) => {
+      const next = {};
+      for (const [k, v] of Object.entries(prev)) {
+        if (activeNames.has(k)) next[k] = v;
+      }
+      return next;
+    });
     setFormBannerError('');
-    setVisiblePasswords({});
   }, [schema]);
 
   useEffect(() => {
@@ -202,11 +241,10 @@ export default function DynamicForm({
     const value = values[field.name] ?? '';
     const hasError = Boolean(errors[field.name]);
     const autocomplete = getAutocompleteHint(field);
-    const sharedInputClasses = `w-full min-h-[44px] rounded-xl border bg-background px-3.5 py-2.5 text-foreground placeholder:text-muted-foreground transition-colors focus:outline-none focus:ring-3 ${
-      hasError
+    const sharedInputClasses = `w-full min-h-[44px] rounded-xl border bg-background px-3.5 py-2.5 text-foreground placeholder:text-muted-foreground transition-colors focus:outline-none focus:ring-3 ${hasError
         ? 'border-rose-500 bg-rose-50/40 focus:border-rose-600 focus:ring-rose-500/15 dark:bg-rose-950/30'
         : 'border-input focus:border-violet-600 focus:ring-violet-600/15'
-    }`;
+      }`;
 
     switch (field.type) {
       case 'text':
@@ -339,8 +377,8 @@ export default function DynamicForm({
                     ref={
                       idx === 0
                         ? (el) => {
-                            fieldRefs.current[field.name] = el;
-                          }
+                          fieldRefs.current[field.name] = el;
+                        }
                         : undefined
                     }
                     id={optionId}
@@ -376,8 +414,8 @@ export default function DynamicForm({
                       ref={
                         idx === 0
                           ? (el) => {
-                              fieldRefs.current[field.name] = el;
-                            }
+                            fieldRefs.current[field.name] = el;
+                          }
                           : undefined
                       }
                       id={optionId}
@@ -435,6 +473,36 @@ export default function DynamicForm({
     }
   };
 
+  const renderFieldActions = (field) => {
+    if (!onEditField && !onDeleteField) return null;
+    return (
+      <div className="flex items-center gap-1">
+        {onEditField && (
+          <button
+            type="button"
+            onClick={() => onEditField(field)}
+            aria-label={`Edit ${field.label}`}
+            title={`Edit ${field.label}`}
+            className="rounded-lg p-1.5 text-muted-foreground transition-colors hover:bg-violet-50 hover:text-violet-600 focus-visible:outline-2 focus-visible:outline-ring dark:hover:bg-violet-950/60 dark:hover:text-violet-300"
+          >
+            <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
+          </button>
+        )}
+        {onDeleteField && (
+          <button
+            type="button"
+            onClick={() => onDeleteField(field)}
+            aria-label={`Delete ${field.label}`}
+            title={`Delete ${field.label}`}
+            className="rounded-lg p-1.5 text-muted-foreground transition-colors hover:bg-rose-50 hover:text-rose-600 focus-visible:outline-2 focus-visible:outline-rose-600 dark:hover:bg-rose-950/50 dark:hover:text-rose-400"
+          >
+            <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+          </button>
+        )}
+      </div>
+    );
+  };
+
   return (
     <form onSubmit={handleSubmit} noValidate aria-labelledby="generated-form-title">
       {formBannerError && (
@@ -447,29 +515,78 @@ export default function DynamicForm({
         </div>
       )}
 
-      <div className="space-y-5">
-        {schema.fields.map((field) => {
-          const inputId = `${baseId}-${field.name}`;
-          const errorId = `${inputId}-error`;
-          const errorMessage = errors[field.name];
-          const isGroup =
-            field.type === 'radio' ||
-            (field.type === 'checkbox' && field.options?.length > 0);
-          const isSingleCheckbox =
-            field.type === 'checkbox' && (!field.options || field.options.length === 0);
+      {schema.fields.length === 0 ? (
+        <div className="rounded-xl border border-dashed border-border bg-muted/30 p-6 text-center text-sm text-muted-foreground">
+          All fields have been removed. Click <span className="font-semibold text-foreground">Add Custom Field</span> above to add a field.
+        </div>
+      ) : (
+        <div className="space-y-5">
+          {schema.fields.map((field) => {
+            const inputId = `${baseId}-${field.name}`;
+            const errorId = `${inputId}-error`;
+            const errorMessage = errors[field.name];
+            const isGroup =
+              field.type === 'radio' ||
+              (field.type === 'checkbox' && field.options?.length > 0);
+            const isSingleCheckbox =
+              field.type === 'checkbox' && (!field.options || field.options.length === 0);
 
-          if (isGroup) {
-            return (
-              <fieldset key={field.name} className="space-y-1.5">
-                <legend className="text-sm font-medium text-foreground">
-                  {field.label}
-                  {field.required && (
-                    <span className="ml-1 text-rose-600 dark:text-rose-400" aria-hidden="true">
-                      *
-                    </span>
+            if (isGroup) {
+              return (
+                <fieldset key={field.name} className="space-y-1.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <legend className="text-sm font-medium text-foreground">
+                      {field.label}
+                      {field.required && (
+                        <span className="ml-1 text-rose-600 dark:text-rose-400" aria-hidden="true">
+                          *
+                        </span>
+                      )}
+                    </legend>
+                    {renderFieldActions(field)}
+                  </div>
+                  {renderInputControl(field, inputId, errorId)}
+                  {errorMessage && (
+                    <p
+                      id={errorId}
+                      className="flex items-center gap-1.5 text-xs font-medium text-rose-600 dark:text-rose-400"
+                    >
+                      <AlertCircle className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                      <span>{errorMessage}</span>
+                    </p>
                   )}
-                </legend>
+                </fieldset>
+              );
+            }
+
+            return (
+              <div key={field.name} className="space-y-1.5">
+                {isSingleCheckbox ? (
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-sm font-medium text-foreground">
+                      {field.label}
+                    </span>
+                    {renderFieldActions(field)}
+                  </div>
+                ) : (
+                  <div className="flex items-center justify-between gap-2">
+                    <label
+                      htmlFor={inputId}
+                      className="block text-sm font-medium text-foreground"
+                    >
+                      {field.label}
+                      {field.required && (
+                        <span className="ml-1 text-rose-600 dark:text-rose-400" aria-hidden="true">
+                          *
+                        </span>
+                      )}
+                    </label>
+                    {renderFieldActions(field)}
+                  </div>
+                )}
+
                 {renderInputControl(field, inputId, errorId)}
+
                 {errorMessage && (
                   <p
                     id={errorId}
@@ -479,41 +596,11 @@ export default function DynamicForm({
                     <span>{errorMessage}</span>
                   </p>
                 )}
-              </fieldset>
+              </div>
             );
-          }
-
-          return (
-            <div key={field.name} className="space-y-1.5">
-              {!isSingleCheckbox && (
-                <label
-                  htmlFor={inputId}
-                  className="block text-sm font-medium text-foreground"
-                >
-                  {field.label}
-                  {field.required && (
-                    <span className="ml-1 text-rose-600 dark:text-rose-400" aria-hidden="true">
-                      *
-                    </span>
-                  )}
-                </label>
-              )}
-
-              {renderInputControl(field, inputId, errorId)}
-
-              {errorMessage && (
-                <p
-                  id={errorId}
-                  className="flex items-center gap-1.5 text-xs font-medium text-rose-600 dark:text-rose-400"
-                >
-                  <AlertCircle className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                  <span>{errorMessage}</span>
-                </p>
-              )}
-            </div>
-          );
-        })}
-      </div>
+          })}
+        </div>
+      )}
 
       <div className="mt-7 flex flex-wrap items-center justify-end gap-3 border-t border-border pt-5">
         <button
